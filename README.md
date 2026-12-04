@@ -22,7 +22,7 @@ configuration outside Git. A private repository is not a substitute for this rul
 
 ```sh
 uv venv --python 3.12 .venv
-.venv/bin/python -m unittest test_buyer_context.py -v
+.venv/bin/python -m unittest discover -v
 .venv/bin/python buyer_context.py --help
 ```
 

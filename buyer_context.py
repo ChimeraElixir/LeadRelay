@@ -204,15 +204,29 @@ def payload_sha256(obj: Any) -> str:
 
 
 @contextmanager
-def open_db(db_path: Path) -> Iterator[sqlite3.Connection]:
-    db_path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(db_path), isolation_level=None)
-    conn.row_factory = sqlite3.Row
+def open_db(db_path: Path, *, allow_create: bool = False) -> Iterator[sqlite3.Connection]:
+    """Open an initialized store; only owner-authorized sync may bootstrap one."""
     try:
-        conn.executescript(SCHEMA_SQL)
-        yield conn
-    finally:
-        conn.close()
+        if allow_create:
+            db_path.parent.mkdir(parents=True, exist_ok=True)
+            conn = sqlite3.connect(str(db_path), isolation_level=None)
+        else:
+            conn = sqlite3.connect(db_path.absolute().as_uri() + "?mode=rw", uri=True, isolation_level=None)
+        try:
+            conn.row_factory = sqlite3.Row
+            if allow_create:
+                conn.executescript(SCHEMA_SQL)
+            else:
+                tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+                if not {"buyers", "buyer_spellings", "sources", "source_records", "events", "facts", "pending_items"} <= tables:
+                    raise BuyerContextError("Buyer context database is not initialized.")
+                conn.execute("SELECT id, canonical_username, display_username, control_state, control_reason, control_source, control_updated_at, created_at, updated_at FROM buyers LIMIT 0")
+                conn.execute("PRAGMA foreign_keys = ON")
+            yield conn
+        finally:
+            conn.close()
+    except (sqlite3.Error, OSError) as exc:
+        raise BuyerContextError(f"Cannot access buyer context database: {exc}") from exc
 
 
 @contextmanager
@@ -898,7 +912,7 @@ def _refresh_imported_control_states(conn: sqlite3.Connection, now_iso: str) -> 
             )
 
 
-def cmd_sync(db_path: Path, journal_path: Path) -> dict[str, Any]:
+def cmd_sync(db_path: Path, journal_path: Path, *, allow_create: bool = True) -> dict[str, Any]:
     try:
         raw_text = journal_path.read_text(encoding="utf-8")
         data = json.loads(raw_text)
@@ -916,7 +930,7 @@ def cmd_sync(db_path: Path, journal_path: Path) -> dict[str, Any]:
     records_added = 0
     events_added = 0
 
-    with open_db(db_path) as conn:
+    with open_db(db_path, allow_create=allow_create) as conn:
         with write_transaction(conn):
             for entry in entries:
                 delta = _ingest_entry(conn, entry, now_iso)
@@ -1393,7 +1407,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--db", required=True, type=Path, help="Path to SQLite database.")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p_sync = sub.add_parser("sync", help="Transactionally import structured records from journal.")
+    p_sync = sub.add_parser("sync", help="Import journal; initial database bootstrap is owner-only.")
     p_sync.add_argument("--journal", required=True, type=Path, help="Path to conversations.json.")
 
     p_show = sub.add_parser("show", help="Show per-buyer context view.")

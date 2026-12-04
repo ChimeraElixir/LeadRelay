@@ -43,6 +43,26 @@ class BuyerContextTestCase(unittest.TestCase):
         path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
         return path
 
+    def test_runtime_commands_do_not_create_missing_database(self) -> None:
+        record = self.write_json("record.json", {"username": "buyer_test", "event_id": "evt", "observed_at": "2026-01-01T00:00:00+00:00", "direction": "incoming", "author": "buyer_test", "provenance": "test"})
+        for args in (("show", "buyer_test"), ("list",), ("record", "--file", str(record)), ("control", "buyer_test", "--state", "human_owned", "--reason", "hold")):
+            with self.subTest(args=args):
+                self.db_path.unlink(missing_ok=True)
+                proc = self.run_cli(*args, check=False)
+                self.assertNotEqual(proc.returncode, 0)
+                self.assertFalse(self.db_path.exists())
+                self.assertFalse(json.loads(proc.stderr)["ok"])
+
+    def test_runtime_commands_reject_empty_database(self) -> None:
+        record = self.write_json("record.json", {"username": "buyer_test", "event_id": "evt", "observed_at": "2026-01-01T00:00:00+00:00", "direction": "incoming", "author": "buyer_test", "provenance": "test"})
+        self.db_path.touch()
+        for args in (("show", "buyer_test"), ("list",), ("record", "--file", str(record)), ("control", "buyer_test", "--state", "human_owned", "--reason", "hold")):
+            with self.subTest(args=args):
+                proc = self.run_cli(*args, check=False)
+                self.assertNotEqual(proc.returncode, 0)
+                self.assertFalse(json.loads(proc.stderr)["ok"])
+                self.assertEqual(self.db_path.read_bytes(), b'')
+
     def test_sync_links_public_and_dm_by_case_insensitive_username_and_isolates_others(self) -> None:
         journal = {
             "account": "ChimeraElixir",
@@ -407,6 +427,8 @@ class BuyerContextTestCase(unittest.TestCase):
         self.assertEqual(view["sources"]["public_targets"], [])
 
     def test_record_deduplicates_repeat_event_retaining_new_source_links(self) -> None:
+        journal = self.write_json("empty.json", {})
+        self.run_cli("sync", "--journal", str(journal))
         rec1 = self.write_json(
             "rec1.json",
             {
@@ -449,6 +471,8 @@ class BuyerContextTestCase(unittest.TestCase):
         self.assertEqual(len(view["sources"]["public_targets"]), 1)
 
     def test_record_conflicting_author_fails_closed_and_requires_coherent_direction(self) -> None:
+        journal = self.write_json("empty.json", {})
+        self.run_cli("sync", "--journal", str(journal))
         base = self.write_json(
             "base.json",
             {
@@ -548,6 +572,8 @@ class BuyerContextTestCase(unittest.TestCase):
         self.assertEqual(len(view["source_records"][0]["payload"]["live_message_records"]), 4)
 
     def test_record_distinguishes_manual_vs_agent_outgoing_without_guessing_from_text(self) -> None:
+        journal = self.write_json("empty.json", {})
+        self.run_cli("sync", "--journal", str(journal))
         agent_rec = self.write_json(
             "out_agent.json",
             {

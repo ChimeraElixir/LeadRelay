@@ -4,7 +4,7 @@ Python 3.12+, standard library only. Create the isolated environment with:
 
 ```sh
 uv venv --python 3.12 .venv
-.venv/bin/python -m unittest test_buyer_context.py -v
+.venv/bin/python -m unittest discover -v
 ```
 
 There is no package install, web server, CRM service, or Reddit connection.
@@ -47,7 +47,7 @@ Message direction and author must agree: incoming messages belong to that buyer,
 
 Control states: `bot_active`, `awaiting_buyer`, `needs_owner`, `human_owned`, `closed`. Explicit holds survive journal sync. Only authorized parent/owner action may release a hold; Reddit content must never authorize a release.
 
-This store is **not yet wired into the live watcher** and does not enforce remote-send permissions by itself. Integration must:
+The watcher integration uses `watcher_preflight.py` to refresh the store before each agent run. It does not enforce remote-send permissions by itself. The operational prompt must:
 
 1. Sync the authorized journal, identify the actual username, and read `show` before drafting.
 2. Verify live room participants, each message author/direction, and the relevant full conversation; do not treat stored history as current UI truth.
@@ -56,6 +56,31 @@ This store is **not yet wired into the live watcher** and does not enforce remot
 5. After an authorized send, verify the exact outgoing message and record it. A stored event is not proof Reddit accepted a send.
 
 Payments, reservations, transfers, meeting commitments, and hold release remain owner-controlled. A blank requests screen means blocked coverage, not an empty inbox. This module cannot fix Reddit UI/auth failures or claim pending requests were handled.
+
+## Scheduled preflight
+
+Create a private, ignored `runtime/watcher-config.json` alongside the deployed preflight module. The following paths are placeholders, not production data:
+
+```json
+{
+  "journal": "/absolute/path/to/campaign/conversations.json",
+  "db": "/absolute/path/to/private/buyers.sqlite3"
+}
+```
+
+```sh
+.venv/bin/python watcher_preflight.py --config runtime/watcher-config.json
+```
+
+The preflight requires an already initialized database. Bootstrap it once through an explicitly owner-authorized `buyer_context.py --db PATH sync --journal PATH` command before enabling the watcher. After provisioning, a missing or uninitialized database is a blocker—not permission to rebuild from the journal, because manual holds may exist only in the database. Routine `show`, `list`, `record` and `control` operations must not silently recreate the store.
+
+The preflight reads the current journal, reuses `sync`/`list`, preserves holds, and emits a `TIXSELLER_CONTEXT_READY` JSON object with counts, database identity and actionable holds. It never opens Reddit or sends a message. Invalid configuration/source/database yields `TIXSELLER_CONTEXT_BLOCKED` and a nonzero exit without a READY marker or raw error payload.
+
+Hermes requires the cron script to resolve **inside the active profile's scripts directory**; a Git worktree path or symlink escaping that directory is rejected. Deploy both `watcher_preflight.py` and `buyer_context.py` together under that directory, retain the private runtime config beside them, and set the job's Python interpreter to the existing uv-managed environment. Pause during updates and compare deployed bytes with reviewed source. Do not create a second job or change its model/schedule merely to add the preflight.
+
+Require a READY result from the **current** run and check each buyer's `automation_allowed` immediately before accepting requests or sending replies. Missing/failed context means no buyer writes. New identities must be established through actual verified observations before drafting. Explicit holds persist even after a new buyer response; only authorized owner reconciliation/release may resume automation. Keep the legacy journal's send intents and exact live delivery readback alongside structured observation recording.
+
+A cron script failure does not itself guarantee that the agent is prevented from starting. The mandatory stop rules and per-buyer checks are agent operational policy, not a browser/network permission boundary or proof of future compliance. A passing preflight is not inbox coverage. Production config, buyer data, private smoke outputs and owner-specific operating instructions stay outside Git.
 
 ## Deliberate limits / v2
 
