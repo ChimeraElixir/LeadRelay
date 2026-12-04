@@ -18,6 +18,14 @@ This repository contains source, isolated synthetic tests and documentation only
 Keep real buyer messages, journals, databases, recordings, credentials and provider
 configuration outside Git. A private repository is not a substitute for this rule.
 
-The live Reddit watcher remains separate until this code has been built, tested
-and reviewed. This repository currently contains the initial workspace only;
-implementation is pending the coding worker's scoped command permission.
+## Run locally
+
+```sh
+uv venv --python 3.12 .venv
+.venv/bin/python -m unittest test_buyer_context.py -v
+.venv/bin/python buyer_context.py --help
+```
+
+See [BUYER_CONTEXT.md](BUYER_CONTEXT.md) for the CLI, observation format, takeover
+rules and watcher integration boundary. The live Reddit watcher remains separate;
+passing local tests does not mean pending Reddit requests have been handled.
