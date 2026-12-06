@@ -17,3 +17,5 @@ campaign.json
 *-raw.json
 *-raw.txt
 *.log
+.hermes/
+.superpowers/
