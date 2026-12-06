@@ -95,6 +95,18 @@ class InboxGateTest(unittest.TestCase):
         self.data['conversations'][0]['signature'] = 'sig2'
         self.assertTrue(self.observe()[1]['wakeAgent'])
 
+    def test_our_own_last_message_is_recorded_without_waking(self):
+        # owner: the bot should only look at previews; a preview where we spoke last needs no reply
+        first = self.observe()[1]['pending_fingerprint']
+        self.run_gate('--ack', first)
+        row = {'username': 'Buyer_1', 'signature': 'sig1', 'ticket_related': True, 'automation_allowed': True, 'last_from_us': True}
+        self.data['conversations'] = [row]
+        self.assertFalse(self.observe()[1]['wakeAgent'])
+        row.update(signature='sig2', last_from_us=False)  # the buyer replied
+        self.assertTrue(self.observe()[1]['wakeAgent'])
+        self.data['conversations'] = [{**row, 'last_from_us': 'yes'}]
+        self.assertEqual(self.observe()[0], 1)  # non-bool flag is rejected
+
     def test_blocked_invalid_preserve_state(self):
         self.observe()
         before = self.state.read_bytes()

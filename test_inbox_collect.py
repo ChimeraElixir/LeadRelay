@@ -69,7 +69,7 @@ def page(*comments, more=False, post=True):
     return {'post': post, 'comments': list(comments), 'more': more}
 
 
-def ui_runner(snaps, requests=NO_REQUESTS, pages=None):
+def ui_runner(snaps, requests=NO_REQUESTS, pages=None, preview='hi'):
     """Synthetic native runner: each requests-page snapshot serves the next DM-name list (last one repeats)."""
     st = {'url': 'https://www.reddit.com/chat/', 'n': 0, 'names': {}, 'calls': []}
     def runner(command, **kwargs):
@@ -96,7 +96,7 @@ def ui_runner(snaps, requests=NO_REQUESTS, pages=None):
         elif tail[:2] == ['get', 'attr']:
             data = {'value': '/chat/room/' + st['names'][tail[2][1:]]}
         elif tail[:2] == ['get', 'html']:
-            data = {'html': f'<rs-room-icon room="{st["names"][tail[2][1:]]}"></rs-room-icon><span class="last-message">hi</span>'}
+            data = {'html': f'<rs-room-icon room="{st["names"][tail[2][1:]]}"></rs-room-icon><span class="last-message">{preview}</span>'}
         else:
             data = {}  # find, scrollintoview
         return native_response(command, data)
@@ -590,7 +590,7 @@ class InboxCollectTest(unittest.TestCase):
             self.assertEqual(result['reason'], 'incomplete_request_rows')
             self.assertIsNone(result['request_count'])
 
-    def _ui_collect(self, snaps, extra=('Buyer_2',), requests=NO_REQUESTS, pages=None, known=()):
+    def _ui_collect(self, snaps, extra=('Buyer_2',), requests=NO_REQUESTS, pages=None, known=(), preview='hi'):
         with tempfile.TemporaryDirectory() as d:
             db = self._database(Path(d), extra)
             config = {'target_id': 'synthetic-tab', 'session': 's', 'expected_account': 'ChimeraElixir', 'database': str(db)}
@@ -600,10 +600,18 @@ class InboxCollectTest(unittest.TestCase):
                 with sqlite3.connect(db) as con:
                     for cid in known:
                         con.execute("INSERT INTO sources(buyer_id, source_kind, target_id, provenance, first_seen_at) VALUES (1, 'public_reply', ?, 'synthetic', '')", (cid,))
-            runner, calls = ui_runner(snaps, requests, pages)
+            runner, calls = ui_runner(snaps, requests, pages, preview)
             self.runner = runner
             result = inbox_collect.collect(config, runner=runner)
         return result, calls
+
+    def test_preview_marks_who_spoke_last(self):
+        # live Reddit previews start with "You: " when we sent the last message, else with the buyer's name
+        stable = ['Buyer_1', 'Buyer_2']
+        for preview, ours in (('\n   You: 8500 negotiable ', True), ('Buyer_1: price?', False)):
+            with self.subTest(preview=preview):
+                result, _ = self._ui_collect([stable, stable], preview=preview)
+                self.assertEqual([c['last_from_us'] for c in result['conversations']], [ours, ours], result)
 
     def test_ui_hydration_race_waits_for_stable_dm_names(self):
         stable = ['Buyer_1', 'Buyer_2']

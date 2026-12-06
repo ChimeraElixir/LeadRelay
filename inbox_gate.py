@@ -46,7 +46,8 @@ def observation(data, expected_account=None):
         key = row['username'].lower()
         if (key not in monitored or key in found or not isinstance(row.get('signature'), str)
                 or not row['signature'].strip() or type(row.get('ticket_related')) is not bool
-                or type(row.get('automation_allowed')) is not bool):
+                or type(row.get('automation_allowed')) is not bool
+                or type(row.get('last_from_us', False)) is not bool):
             raise ValueError('invalid conversation')
         found[key] = {k: row[k] for k in ('signature', 'ticket_related', 'automation_allowed')}
     for key in OPTIONAL:
@@ -277,7 +278,8 @@ def run(args):
                 if first:
                     state = {'version': 1, 'request_count': count, 'conversations': {}, 'pending': None}
                 old = state['conversations']
-                changed = any(name not in old or old[name]['signature'] != row['signature'] for name, row in rows.items())
+                ours = {r['username'].lower() for r in data['conversations'] if r.get('last_from_us') is True}  # we spoke last: record, don't wake
+                changed = any((name not in old or old[name]['signature'] != row['signature']) and name not in ours for name, row in rows.items())
                 request_changed = not first and ((count != state['request_count'] and count > 0)
                                   or ('request_signature' in optional and optional['request_signature'] != state.get('request_signature')))
                 periodic = not first and 'full_scan_epoch' in optional and optional['full_scan_epoch'] != state.get('full_scan_epoch')

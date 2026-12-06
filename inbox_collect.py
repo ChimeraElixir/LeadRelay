@@ -472,6 +472,7 @@ def collect(config, runner=subprocess.run):
                 if key not in visible:  # refs are transient: read the row now
                     row = _dm_row(session, target, requests, ref, runner)
                     visible[key] = {'username': buyers[key][0], 'signature': collect_conversation_signature(row), 'ticket_related': True,
+                                    'last_from_us': row['preview'].strip().startswith('You:'),  # live preview prefix when we spoke last
                                     'automation_allowed': buyers[key][1] in ('bot_active', 'awaiting_buyer')}
             stale = 0 if names - seen else stale + 1
             seen |= names

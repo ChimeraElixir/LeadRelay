@@ -85,7 +85,7 @@ def _items(prior, obs):
     items = {kind: set() for kind in KINDS}
     if prior is None or (prior['version'] == 2) != (obs.get('schema_version') == 2):  # first observation / v1->v2 migration is a baseline, not a list of replies owed
         return items
-    items['conversations'] = {row['username'].lower() for row in obs['conversations'] if row['automation_allowed']
+    items['conversations'] = {row['username'].lower() for row in obs['conversations'] if row['automation_allowed'] and not row.get('last_from_us')
                               and prior['conversations'].get(row['username'].lower(), {}).get('signature') != row['signature']}
     items['comments'] = {c['comment_id'] for c in obs.get('new_comments', ())}
     if prior['version'] == 2:  # v1 observations carry no request identities

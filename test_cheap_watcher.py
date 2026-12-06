@@ -1416,6 +1416,12 @@ class CheckedAckTest(unittest.TestCase):
             self.assertEqual((rc, out['legacy_unchecked']), (0, True))
             self.assertNotIn('checked', out)
 
+    def test_our_own_last_message_is_not_an_item(self):
+        prior = {'version': 1, 'conversations': {'buyer_1': {'signature': 'old'}, 'buyer_2': {'signature': 'old'}}}
+        rows = [{'username': 'Buyer_1', 'signature': 'new', 'automation_allowed': True, 'last_from_us': True},
+                {'username': 'Buyer_2', 'signature': 'new', 'automation_allowed': True, 'last_from_us': False}]
+        self.assertEqual(cheap_watcher._items(prior, {'conversations': rows})['conversations'], {'buyer_2'})
+
     def test_unreadable_database_blocks_when_items_are_expected(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
