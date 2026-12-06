@@ -166,6 +166,20 @@ def _fingerprint(stage, error_type, reason=None):
     return hashlib.sha256(json.dumps(labels, separators=(',', ':')).encode()).hexdigest()
 
 
+PLAIN = {  # reason -> (what happened, what the owner does)
+    'incomplete_known_dm_coverage': ("Reddit's chat list didn't finish loading (retried once).", 'Nothing. It checks again in 15 min.'),
+    'account_mismatch': ('The wrong Reddit account is logged in.', 'Log the bot browser back into u/ChimeraElixir.'),
+    'browser_busy': ('The Reddit browser was busy.', 'Nothing. It checks again in 15 min.'),
+    'connect_failed': ("Can't reach the bot browser.", 'Check the tixseller-cheap browser is running.'),
+    'tab_hidden': ('The Reddit tab is missing or hidden.', 'Open the Reddit chat tab in the bot browser.'),
+}
+
+
+def _alert_text(stage, reason):
+    what, todo = PLAIN.get(reason, (f'The {stage} step stopped ({reason or "unknown reason"}).', 'Nothing yet. Tell Hermes if this repeats.'))
+    return f'⚠️ Ticket bot skipped a check\n\n{what}\nNothing was sent to buyers.\n\n👉 You: {todo}'
+
+
 def _blocker_alert(settings, outcome):
     """Record and send one blocker alert; outcome None = the watcher recovered, so re-arm sent incidents."""
     state_path = settings['state']
@@ -221,7 +235,7 @@ def _blocker_alert(settings, outcome):
             # The directory entry must be durable before transport can run.
             _sync_directory(state_path.parent)
             save(settings['report'], {'stage': stage, 'type': error_type, **extra, 'checked_at': outcome['checked_at']})
-            cmd = ['hermes', 'send', '--to', settings['target'], '--file', str(settings['report']), '--json']
+            cmd = ['hermes', 'send', '--to', settings['target'], _alert_text(stage, reason), '--json']
             receipt = None
             try:
                 proc = subprocess.run(cmd, capture_output=True, text=True, timeout=25)
@@ -393,6 +407,9 @@ def check(config_path, ack, bootstrap=False, *, migrate=False, initialize_alerts
                         stamp = None
                     # ponytail: generous fixed cap (DM scroll + 7 comment pages at up to 40 s each); per-stage deadlines if ticks ever overlap.
                     collected = invoke([sys.executable, str(paths['collector_script']), '--config', str(paths['collector_config'])], timeout=600)
+                    if collected.get('reason') == 'incomplete_known_dm_coverage':  # Reddit's DM list still hydrating: one retry
+                        time.sleep(20)
+                        collected = invoke([sys.executable, str(paths['collector_script']), '--config', str(paths['collector_config'])], timeout=600)
                     if collected.get('status') != 'ok':
                         reason = collected.get('reason')
                         reason = reason if isinstance(reason, str) and reason in REASONS else 'unknown'

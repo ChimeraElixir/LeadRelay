@@ -1064,6 +1064,37 @@ class CollectorReasonAlertTest(unittest.TestCase):
         with patch('cheap_watcher.subprocess.run', side_effect=fake):
             return cheap_watcher.check(path, None, **kwargs)[0]
 
+    def test_alert_is_plain_text_not_a_json_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            path, config, fake = self.setup_alerts(Path(d))
+            sent = []
+            def spy(cmd, **kwargs):
+                if cmd[0] == 'hermes':
+                    sent.append(cmd)
+                return fake(cmd, **kwargs)
+            with patch('cheap_watcher.time.sleep'):
+                self.poll(path, spy, 'account_mismatch')
+            self.assertNotIn('--file', sent[0])
+            text = sent[0][sent[0].index('--to') + 2]
+            self.assertIn('wrong Reddit account', text)
+            self.assertIn('Nothing was sent', text)
+            self.assertNotIn('{', text)
+
+    def test_unloaded_dm_list_is_retried_once_before_alerting(self):
+        with tempfile.TemporaryDirectory() as d:
+            path, config, fake = self.setup_alerts(Path(d))
+            tries = []
+            def flaky(cmd, **kwargs):
+                if cmd[0] != 'hermes' and cmd[1] == config['collector_script']:
+                    tries.append(1)
+                    self.reason = 'incomplete_known_dm_coverage' if len(tries) == 1 else None
+                return fake(cmd, **kwargs)
+            with patch('cheap_watcher.time.sleep'), patch('cheap_watcher.subprocess.run', side_effect=flaky):
+                out = cheap_watcher.check(path, None)[0]
+            self.assertEqual(len(tries), 2)
+            self.assertNotEqual(out.get('error_stage'), 'collector')  # retry got past the collector; fixture gate is out of scope
+            self.assertFalse([r for r in self.reports if r['stage'] == 'collector'])
+
     def test_collector_reason_reaches_error_health_and_report(self):
         with tempfile.TemporaryDirectory() as d:
             path, config, fake = self.setup_alerts(Path(d))
